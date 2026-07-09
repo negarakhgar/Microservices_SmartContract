@@ -1,18 +1,10 @@
-/**
- * REST controller for storing and reading deployed token contract metadata.
- *
- * This controller manages token records in the local database through
- * TokenRegistryService. It does not call the blockchain directly.
- *
- * Supported operations:
- * - save a token contract record
- * - get all saved token records
- * - find a token record by contract address
- */
 package com.example.blockchainmicroservice.controller;
-import com.example.blockchainmicroservice.model.TokenEntity;
+
+import com.example.blockchainmicroservice.dto.TokenRequest;
+import com.example.blockchainmicroservice.dto.TokenResponse;
 import com.example.blockchainmicroservice.service.TokenRegistryService;
 import org.springframework.web.bind.annotation.*;
+
 import java.util.List;
 
 @RestController
@@ -26,17 +18,17 @@ public class TokenRegistryController {
     }
 
     @PostMapping
-    public TokenEntity saveToken(@RequestBody TokenEntity tokenEntity) {
-        return tokenRegistryService.saveToken(tokenEntity);
+    public TokenResponse saveToken(@RequestBody TokenRequest tokenRequest) {
+        return tokenRegistryService.saveToken(tokenRequest);
     }
 
     @GetMapping
-    public List<TokenEntity> getAllTokens() {
+    public List<TokenResponse> getAllTokens() {
         return tokenRegistryService.getAllTokens();
     }
 
     @GetMapping("/{contractAddress}")
-    public TokenEntity getTokenByAddress(@PathVariable String contractAddress) {
+    public TokenResponse getTokenByAddress(@PathVariable String contractAddress) {
         return tokenRegistryService.getTokenByAddress(contractAddress);
     }
 }

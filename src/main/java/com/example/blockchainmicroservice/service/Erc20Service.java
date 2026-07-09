@@ -1,23 +1,5 @@
-/**
- * Service for interacting with ERC20 token smart contracts.
- *
- * This service uses Web3j to communicate with a deployed ERC20 contract
- * on Sepolia through the Alchemy RPC connection.
- *
- * It supports read operations:
- * - token name
- * - token symbol
- * - wallet token balance
- *
- * It also supports a write operation:
- * - transfer tokens from the backend wallet to another wallet
- *
- * Read operations use ethCall and do not require gas or a private key.
- * The transfer operation creates a real blockchain transaction, so it
- * requires the wallet private key and Sepolia ETH to pay gas.
- */
 package com.example.blockchainmicroservice.service;
-import org.springframework.beans.factory.annotation.Value;
+
 import org.springframework.stereotype.Service;
 import org.web3j.abi.FunctionEncoder;
 import org.web3j.abi.FunctionReturnDecoder;
@@ -25,7 +7,9 @@ import org.web3j.abi.TypeReference;
 import org.web3j.abi.datatypes.Address;
 import org.web3j.abi.datatypes.Bool;
 import org.web3j.abi.datatypes.Function;
+import org.web3j.abi.datatypes.Type;
 import org.web3j.abi.datatypes.Utf8String;
+import org.web3j.abi.datatypes.generated.Uint8;
 import org.web3j.abi.datatypes.generated.Uint256;
 import org.web3j.crypto.Credentials;
 import org.web3j.protocol.Web3j;
@@ -33,7 +17,6 @@ import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.request.Transaction;
 import org.web3j.protocol.core.methods.response.EthSendTransaction;
 import org.web3j.tx.RawTransactionManager;
-import org.web3j.utils.Convert;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -43,12 +26,13 @@ import java.util.List;
 public class Erc20Service {
 
     private final Web3j web3j;
+    private final WalletService walletService;
 
-    @Value("${wallet.private-key}")
-    private String privateKey;
+    private static final long SEPOLIA_CHAIN_ID = 11155111L;
 
-    public Erc20Service(Web3j web3j) {
+    public Erc20Service(Web3j web3j, WalletService walletService) {
         this.web3j = web3j;
+        this.walletService = walletService;
     }
 
     public String name(String tokenAddress) throws Exception {
@@ -71,6 +55,29 @@ public class Erc20Service {
         return callStringFunction(tokenAddress, function);
     }
 
+    public BigInteger decimals(String tokenAddress) throws Exception {
+        Function function = new Function(
+                "decimals",
+                List.of(),
+                List.of(new TypeReference<Uint8>() {})
+        );
+
+        return callUintFunction(tokenAddress, function);
+    }
+
+    public BigDecimal totalSupply(String tokenAddress) throws Exception {
+        Function function = new Function(
+                "totalSupply",
+                List.of(),
+                List.of(new TypeReference<Uint256>() {})
+        );
+
+        BigInteger rawTotalSupply = callUintFunction(tokenAddress, function);
+        BigInteger tokenDecimals = decimals(tokenAddress);
+
+        return fromRawAmount(rawTotalSupply, tokenDecimals);
+    }
+
     public BigDecimal balanceOf(String tokenAddress, String walletAddress) throws Exception {
         Function function = new Function(
                 "balanceOf",
@@ -78,28 +85,39 @@ public class Erc20Service {
                 List.of(new TypeReference<Uint256>() {})
         );
 
-        String encodedFunction = FunctionEncoder.encode(function);
+        BigInteger rawBalance = callUintFunction(tokenAddress, function);
+        BigInteger tokenDecimals = decimals(tokenAddress);
 
-        var response = web3j.ethCall(
-                Transaction.createEthCallTransaction(null, tokenAddress, encodedFunction),
-                DefaultBlockParameterName.LATEST
-        ).send();
-
-        var decoded = FunctionReturnDecoder.decode(
-                response.getValue(),
-                function.getOutputParameters()
-        );
-
-        BigInteger rawBalance = (BigInteger) decoded.get(0).getValue();
-
-        return Convert.fromWei(rawBalance.toString(), Convert.Unit.ETHER);
+        return fromRawAmount(rawBalance, tokenDecimals);
     }
 
-    public String transfer(String tokenAddress, String toAddress, BigDecimal amount) throws Exception {
-        BigInteger amountInSmallestUnit = Convert.toWei(
-                amount.toString(),
-                Convert.Unit.ETHER
-        ).toBigInteger();
+    public BigDecimal allowance(
+            String tokenAddress,
+            String ownerAddress,
+            String spenderAddress
+    ) throws Exception {
+        Function function = new Function(
+                "allowance",
+                List.of(
+                        new Address(ownerAddress),
+                        new Address(spenderAddress)
+                ),
+                List.of(new TypeReference<Uint256>() {})
+        );
+
+        BigInteger rawAllowance = callUintFunction(tokenAddress, function);
+        BigInteger tokenDecimals = decimals(tokenAddress);
+
+        return fromRawAmount(rawAllowance, tokenDecimals);
+    }
+
+    public String transfer(
+            String tokenAddress,
+            String senderAddress,
+            String toAddress,
+            BigDecimal amount
+    ) throws Exception {
+        BigInteger amountInSmallestUnit = toRawAmount(tokenAddress, amount);
 
         Function function = new Function(
                 "transfer",
@@ -110,14 +128,99 @@ public class Erc20Service {
                 List.of(new TypeReference<Bool>() {})
         );
 
+        return sendTransaction(tokenAddress, function, senderAddress);
+    }
+
+    public String approve(
+            String tokenAddress,
+            String senderAddress,
+            String spenderAddress,
+            BigDecimal amount
+    ) throws Exception {
+        BigInteger amountInSmallestUnit = toRawAmount(tokenAddress, amount);
+
+        Function function = new Function(
+                "approve",
+                List.of(
+                        new Address(spenderAddress),
+                        new Uint256(amountInSmallestUnit)
+                ),
+                List.of(new TypeReference<Bool>() {})
+        );
+
+        return sendTransaction(tokenAddress, function, senderAddress);
+    }
+
+    public String transferFrom(
+            String tokenAddress,
+            String senderAddress,
+            String fromAddress,
+            String toAddress,
+            BigDecimal amount
+    ) throws Exception {
+        BigInteger amountInSmallestUnit = toRawAmount(tokenAddress, amount);
+
+        Function function = new Function(
+                "transferFrom",
+                List.of(
+                        new Address(fromAddress),
+                        new Address(toAddress),
+                        new Uint256(amountInSmallestUnit)
+                ),
+                List.of(new TypeReference<Bool>() {})
+        );
+
+        return sendTransaction(tokenAddress, function, senderAddress);
+    }
+
+    private String callStringFunction(String contractAddress, Function function) throws Exception {
+        List<Type> decoded = callFunction(contractAddress, function);
+
+        return decoded.get(0).getValue().toString();
+    }
+
+    private BigInteger callUintFunction(String contractAddress, Function function) throws Exception {
+        List<Type> decoded = callFunction(contractAddress, function);
+
+        return (BigInteger) decoded.get(0).getValue();
+    }
+
+    private List<Type> callFunction(String contractAddress, Function function) throws Exception {
         String encodedFunction = FunctionEncoder.encode(function);
 
-        Credentials credentials = Credentials.create(privateKey);
+        var response = web3j.ethCall(
+                Transaction.createEthCallTransaction(
+                        null,
+                        contractAddress,
+                        encodedFunction
+                ),
+                DefaultBlockParameterName.LATEST
+        ).send();
 
-        long sepoliaChainId = 11155111L;
+        if (response.hasError()) {
+            throw new RuntimeException(response.getError().getMessage());
+        }
+
+        return FunctionReturnDecoder.decode(
+                response.getValue(),
+                function.getOutputParameters()
+        );
+    }
+
+    private String sendTransaction(
+            String tokenAddress,
+            Function function,
+            String senderAddress
+    ) throws Exception {
+        String encodedFunction = FunctionEncoder.encode(function);
+
+        String privateKey = walletService.getPrivateKeyByAddress(senderAddress);
+
+        Credentials credentials = Credentials.create(privateKey);
+        System.out.println("Backend wallet address: " + credentials.getAddress());
 
         RawTransactionManager transactionManager =
-                new RawTransactionManager(web3j, credentials, sepoliaChainId);
+                new RawTransactionManager(web3j, credentials, SEPOLIA_CHAIN_ID);
 
         BigInteger gasPrice = web3j.ethGasPrice().send().getGasPrice();
         BigInteger gasLimit = BigInteger.valueOf(100000);
@@ -137,19 +240,16 @@ public class Erc20Service {
         return transaction.getTransactionHash();
     }
 
-    private String callStringFunction(String contractAddress, Function function) throws Exception {
-        String encodedFunction = FunctionEncoder.encode(function);
+    private BigInteger toRawAmount(String tokenAddress, BigDecimal amount) throws Exception {
+        BigInteger tokenDecimals = decimals(tokenAddress);
 
-        var response = web3j.ethCall(
-                Transaction.createEthCallTransaction(null, contractAddress, encodedFunction),
-                DefaultBlockParameterName.LATEST
-        ).send();
+        return amount
+                .multiply(BigDecimal.TEN.pow(tokenDecimals.intValue()))
+                .toBigInteger();
+    }
 
-        var decoded = FunctionReturnDecoder.decode(
-                response.getValue(),
-                function.getOutputParameters()
-        );
-
-        return decoded.get(0).getValue().toString();
+    private BigDecimal fromRawAmount(BigInteger rawAmount, BigInteger tokenDecimals) {
+        return new BigDecimal(rawAmount)
+                .divide(BigDecimal.TEN.pow(tokenDecimals.intValue()));
     }
 }

@@ -1,23 +1,13 @@
-/**
- * REST controller for ERC20 token operations.
- *
- * This controller exposes endpoints for reading ERC20 token data
- * and sending token transfer transactions. It receives the token
- * contract address from the URL and delegates the blockchain logic
- * to Erc20Service.
- *
- * Supported operations:
- * - read token name
- * - read token symbol
- * - read token balance of a wallet
- * - transfer tokens to another wallet
- */
 package com.example.blockchainmicroservice.controller;
+
+import com.example.blockchainmicroservice.dto.ApproveRequest;
+import com.example.blockchainmicroservice.dto.TransferFromRequest;
 import com.example.blockchainmicroservice.dto.TransferRequest;
 import com.example.blockchainmicroservice.service.Erc20Service;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 
 @RestController
 @RequestMapping("/api/tokens")
@@ -30,21 +20,40 @@ public class Erc20Controller {
     }
 
     @GetMapping("/{tokenAddress}/name")
-    public String getName(@PathVariable String tokenAddress) throws Exception {
+    public String name(@PathVariable String tokenAddress) throws Exception {
         return erc20Service.name(tokenAddress);
     }
 
     @GetMapping("/{tokenAddress}/symbol")
-    public String getSymbol(@PathVariable String tokenAddress) throws Exception {
+    public String symbol(@PathVariable String tokenAddress) throws Exception {
         return erc20Service.symbol(tokenAddress);
     }
 
+    @GetMapping("/{tokenAddress}/decimals")
+    public BigInteger decimals(@PathVariable String tokenAddress) throws Exception {
+        return erc20Service.decimals(tokenAddress);
+    }
+
+    @GetMapping("/{tokenAddress}/total-supply")
+    public BigDecimal totalSupply(@PathVariable String tokenAddress) throws Exception {
+        return erc20Service.totalSupply(tokenAddress);
+    }
+
     @GetMapping("/{tokenAddress}/balance/{walletAddress}")
-    public BigDecimal getBalance(
+    public BigDecimal balanceOf(
             @PathVariable String tokenAddress,
             @PathVariable String walletAddress
     ) throws Exception {
         return erc20Service.balanceOf(tokenAddress, walletAddress);
+    }
+
+    @GetMapping("/{tokenAddress}/allowance/{ownerAddress}/{spenderAddress}")
+    public BigDecimal allowance(
+            @PathVariable String tokenAddress,
+            @PathVariable String ownerAddress,
+            @PathVariable String spenderAddress
+    ) throws Exception {
+        return erc20Service.allowance(tokenAddress, ownerAddress, spenderAddress);
     }
 
     @PostMapping("/{tokenAddress}/transfer")
@@ -54,6 +63,34 @@ public class Erc20Controller {
     ) throws Exception {
         return erc20Service.transfer(
                 tokenAddress,
+                request.getSenderAddress(),
+                request.getToAddress(),
+                request.getAmount()
+        );
+    }
+
+    @PostMapping("/{tokenAddress}/approve")
+    public String approve(
+            @PathVariable String tokenAddress,
+            @RequestBody ApproveRequest request
+    ) throws Exception {
+        return erc20Service.approve(
+                tokenAddress,
+                request.getSenderAddress(),
+                request.getSpenderAddress(),
+                request.getAmount()
+        );
+    }
+
+    @PostMapping("/{tokenAddress}/transfer-from")
+    public String transferFrom(
+            @PathVariable String tokenAddress,
+            @RequestBody TransferFromRequest request
+    ) throws Exception {
+        return erc20Service.transferFrom(
+                tokenAddress,
+                request.getSenderAddress(),
+                request.getFromAddress(),
                 request.getToAddress(),
                 request.getAmount()
         );
