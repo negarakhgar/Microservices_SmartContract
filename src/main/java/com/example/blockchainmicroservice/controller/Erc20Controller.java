@@ -5,7 +5,8 @@ import com.example.blockchainmicroservice.dto.TransferFromRequest;
 import com.example.blockchainmicroservice.dto.TransferRequest;
 import com.example.blockchainmicroservice.service.Erc20Service;
 import org.springframework.web.bind.annotation.*;
-
+import com.example.blockchainmicroservice.dto.MintRequest;
+import com.example.blockchainmicroservice.dto.BurnRequest;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
@@ -92,6 +93,31 @@ public class Erc20Controller {
                 request.getSenderAddress(),
                 request.getFromAddress(),
                 request.getToAddress(),
+                request.getAmount()
+        );
+    }
+
+    @PostMapping("/{tokenAddress}/mint")
+    public String mint(
+            @PathVariable String tokenAddress,
+            @RequestBody MintRequest request
+    ) throws Exception {
+        return erc20Service.mint(
+                tokenAddress,
+                request.getSenderAddress(),
+                request.getToAddress(),
+                request.getAmount()
+        );
+    }
+
+    @PostMapping("/{tokenAddress}/burn")
+    public String burn(
+            @PathVariable String tokenAddress,
+            @RequestBody BurnRequest request
+    ) throws Exception {
+        return erc20Service.burn(
+                tokenAddress,
+                request.getSenderAddress(),
                 request.getAmount()
         );
     }

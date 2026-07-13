@@ -290,4 +290,44 @@ public class Erc20Service {
         return new BigDecimal(rawAmount)
                 .divide(BigDecimal.TEN.pow(tokenDecimals.intValue()));
     }
+
+    public String mint(
+            String tokenAddress,
+            String senderAddress,
+            String toAddress,
+            BigDecimal amount
+    ) throws Exception {
+
+        Function function = new Function(
+                "mint",
+                List.of(
+                        new Address(toAddress),
+                        new Uint256(amount.toBigIntegerExact())
+                ),
+                List.of()
+        );
+
+        return sendTransaction(tokenAddress, function, senderAddress);
+    }
+
+
+    public String burn(
+            String tokenAddress,
+            String senderAddress,
+            BigDecimal amount
+    ) throws Exception {
+
+        Function function = new Function(
+                "burn",
+                List.of(
+                        new Uint256(amount.toBigIntegerExact())
+                ),
+                List.of()
+        );
+
+        return sendTransaction(tokenAddress, function, senderAddress);
+    }
+
+
+
 }
