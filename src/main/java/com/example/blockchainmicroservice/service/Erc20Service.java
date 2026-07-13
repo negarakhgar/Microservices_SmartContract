@@ -1,4 +1,5 @@
 package com.example.blockchainmicroservice.service;
+
 import org.springframework.stereotype.Service;
 import org.web3j.abi.FunctionEncoder;
 import org.web3j.abi.FunctionReturnDecoder;
@@ -15,7 +16,9 @@ import org.web3j.protocol.Web3j;
 import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.request.Transaction;
 import org.web3j.protocol.core.methods.response.EthSendTransaction;
+import org.web3j.protocol.core.methods.response.TransactionReceipt;
 import org.web3j.tx.RawTransactionManager;
+import org.web3j.tx.response.PollingTransactionReceiptProcessor;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -211,18 +214,32 @@ public class Erc20Service {
             Function function,
             String senderAddress
     ) throws Exception {
+
         String encodedFunction = FunctionEncoder.encode(function);
 
         String privateKey = walletService.getPrivateKeyByAddress(senderAddress);
 
         Credentials credentials = Credentials.create(privateKey);
-        System.out.println("Backend wallet address: " + credentials.getAddress());
+
+        System.out.println("Sender address from request: " + senderAddress);
+        System.out.println("Backend wallet address from private key: " + credentials.getAddress());
+
+        if (!credentials.getAddress().equalsIgnoreCase(senderAddress)) {
+            throw new RuntimeException(
+                    "Sender address does not match private key address. " +
+                            "Sender: " + senderAddress +
+                            ", Wallet from private key: " + credentials.getAddress()
+            );
+        }
 
         RawTransactionManager transactionManager =
                 new RawTransactionManager(web3j, credentials, SEPOLIA_CHAIN_ID);
 
-        BigInteger gasPrice = web3j.ethGasPrice().send().getGasPrice();
-        BigInteger gasLimit = BigInteger.valueOf(100000);
+        BigInteger gasPrice = web3j.ethGasPrice()
+                .send()
+                .getGasPrice();
+
+        BigInteger gasLimit = BigInteger.valueOf(200_000);
 
         EthSendTransaction transaction = transactionManager.sendTransaction(
                 gasPrice,
@@ -233,10 +250,32 @@ public class Erc20Service {
         );
 
         if (transaction.hasError()) {
-            throw new RuntimeException(transaction.getError().getMessage());
+            throw new RuntimeException(
+                    "Transaction error: " + transaction.getError().getMessage()
+            );
         }
 
-        return transaction.getTransactionHash();
+        String transactionHash = transaction.getTransactionHash();
+
+        if (transactionHash == null || transactionHash.isBlank()) {
+            throw new RuntimeException("Transaction hash is null. Transaction was not sent.");
+        }
+
+        System.out.println("Transaction hash: " + transactionHash);
+
+        PollingTransactionReceiptProcessor receiptProcessor =
+                new PollingTransactionReceiptProcessor(web3j, 15000, 40);
+
+        TransactionReceipt receipt =
+                receiptProcessor.waitForTransactionReceipt(transactionHash);
+
+        System.out.println("Transaction receipt status: " + receipt.getStatus());
+
+        if (!"0x1".equals(receipt.getStatus())) {
+            throw new RuntimeException("Transaction failed on blockchain: " + transactionHash);
+        }
+
+        return transactionHash;
     }
 
     private BigInteger toRawAmount(String tokenAddress, BigDecimal amount) throws Exception {
